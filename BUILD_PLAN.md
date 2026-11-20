@@ -39,12 +39,12 @@ Run `gcloud billing projects describe nirmaan-prod-541ffe --format="value(billin
 - [x] **Phase 5 Deploy** to project nirmaan-prod-541ffe (nirmaan-gcp-deploy). Verified: Cloud Run revision `nirmaan-00010-vzz` in `asia-south1`, Firebase Hosting `https://nirmaan-prod-541ffe.web.app`, Firestore indexes, GCS V4 IAM signBlob upload, and Pub/Sub push analysis verified live (`S6`, confidence `0.95`, `gemini-4-argon` + `gemini-nano-banana-2.1` + `gemini-embedding-2`, `253.11 s`).
 
 ## Day 2 (stop adding features at lunch)
-- [ ] **Accessibility and UX pass** (10% of the score): capture page text at least 18 px, contrast checked, aria labels on every button, captions always visible for the voice, clear Hindi error messages, focus order on the dashboard, works with one hand on a small phone
+- [x] **Accessibility and UX pass** (10% of the score): capture page text at least 18 px, contrast checked, aria labels on every button, captions always visible for the voice, clear Hindi error messages, focus order on the dashboard, works with one hand on a small phone
 - [ ] Nano Banana evidence boxes and then and now comparison
-- [ ] Approved plan upload and plan check
+- [x] Approved plan upload and plan check
 - [ ] Ledger, risk and analytics pages
 - [ ] Learning loop from engineer reviews
-- [ ] Copilot with function calling
+- [x] Copilot with function calling
 - [ ] Audit report, webhooks, BigQuery stream
 - [ ] **Phase 8 Measure** (nirmaan-accuracy): build scripts/evaluate.py, run it on `samples/` with labels.csv, calibrate the threshold until wrong releases are 0, write the measured numbers into D:/Buildathon/buildathon-kit/4-demo-script.md
 - [ ] Final deploy
