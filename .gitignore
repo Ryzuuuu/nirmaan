@@ -14,3 +14,4 @@ deploy/lender_key.txt
 firebase-debug.log
 data_mock/
 .firebase/
+data_demo/

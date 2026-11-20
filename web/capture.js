@@ -327,7 +327,7 @@ async function waitForResult() {
     try {
       const s = await api("/status");
       if (s.borrower_message) return showResult(s.borrower_message);
-      if (s.status === "failed") return;
+      if (s.status === "failed") return showResult(L.waiting_msg);
     } catch {}
   }
 }
