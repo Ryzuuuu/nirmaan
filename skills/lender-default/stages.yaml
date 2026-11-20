@@ -1,0 +1,60 @@
+# Demo default schedule. Payout percentages are illustrative, not any real lender's policy.
+stages:
+  - code: S0
+    name: Plot only
+    local_names: {hi: "केवल प्लॉट", bn: "শুধু জমি"}
+    proof: Open land, boundary marks, maybe a site board. No excavation.
+    payout_percent: 0
+  - code: S1
+    name: Foundation
+    local_names: {hi: "नींव", bn: "ভিত"}
+    proof: Excavated trenches or footing pits, PCC bed, column starter bars rising from footings.
+    payout_percent: 15
+  - code: S2
+    name: Plinth complete
+    local_names: {hi: "प्लिंथ पूरा", bn: "প্লিন্থ সম্পূর্ণ"}
+    proof: Plinth beam cast around the full footprint, ground level filled and raised, columns started with bars exposed.
+    payout_percent: 15
+  - code: S3
+    name: Walls to lintel
+    local_names: {hi: "लिंटल तक दीवारें", bn: "লিন্টেল পর্যন্ত দেওয়াল"}
+    proof: Brick or block walls about door height, door and window openings visible, lintel beam cast or shuttered.
+    payout_percent: 20
+  - code: S4
+    name: Roof slab cast
+    local_names: {hi: "छत की ढलाई", bn: "ছাদ ঢালাই"}
+    proof: Concrete slab over the floor, props or shuttering may still be underneath, slab edge visible outside.
+    payout_percent: 25
+  - code: S5
+    name: Plastered and services in
+    local_names: {hi: "प्लास्टर और फिटिंग", bn: "প্লাস্টার ও ফিটিং"}
+    proof: Walls plastered inside and outside, electrical conduits or plumbing points visible, no doors yet.
+    payout_percent: 15
+  - code: S6
+    name: Finished
+    local_names: {hi: "घर तैयार", bn: "বাড়ি সম্পূর্ণ"}
+    proof: Flooring laid, doors and windows fitted, paint and fittings done.
+    payout_percent: 10
+
+policy:
+  release_confidence: 0.85
+  second_opinion_below: 0.85
+  second_opinion_above: 0.55
+  same_house_min_similarity: 0.80
+  duplicate_min_similarity: 0.985
+  max_distance_m: 150
+  require_challenge_code: true
+  required_views: [front, sides, top, inside_ceiling, landmark]
+  max_dark_ratio: 0.5
+  max_blurry_ratio: 0.6
+  first_visit_needs_engineer: true
+  stall_days: 90
+  link_ignored_days: 7
+
+judge_notes: >
+  If shuttering is up but concrete is not poured, the slab is not cast. A stage counts only when it
+  covers the whole visible footprint. For a second floor, report floors_visible and judge the top floor.
+
+guide_notes: >
+  Many borrowers film on low end phones in bright sun. Ask them to keep the sun behind them and to
+  walk slowly. If the plot is too narrow to walk around, accept the sides filmed from the front corners.

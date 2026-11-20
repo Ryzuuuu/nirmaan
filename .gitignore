@@ -1,0 +1,14 @@
+.venv/
+data/
+samples/*.mp4
+samples/*.webm
+samples/*.mov
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+hosting/
+firebase.json
+.firebaserc
+deploy/lender_key.txt
+firebase-debug.log

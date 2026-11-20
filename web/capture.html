@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1a2b">
+  <title>Nirmaan site visit</title>
+  <link rel="stylesheet" href="/static/brand.css">
+  <link rel="stylesheet" href="/static/capture.css">
+</head>
+<body>
+  <main id="app">
+    <!-- welcome -->
+    <section class="screen" id="s-welcome" hidden>
+      <header class="top">
+        <span class="logo"><svg width="30" height="30" viewBox="0 0 100 100" aria-hidden="true"><rect x="0" y="0" width="16" height="100" rx="3" fill="#f4efe6"/><rect x="84" y="0" width="16" height="100" rx="3" fill="#f4efe6"/><rect x="21" y="21" width="16" height="16" rx="3" fill="#f2ab85"/><rect x="42" y="42" width="16" height="16" rx="3" fill="#e67e4d"/><rect x="63" y="63" width="16" height="16" rx="3" fill="#d4541f"/></svg>NIRMAAN</span>
+      </header>
+      <div class="hero">
+        <h1 id="w-title"></h1>
+        <p id="w-sub" class="lead"></p>
+      </div>
+      <ol class="steps">
+        <li><span class="ico">🎤</span><span data-t="step1"></span></li>
+        <li><span class="ico">🏠</span><span data-t="step2"></span></li>
+        <li><span class="ico">📨</span><span data-t="step3"></span></li>
+      </ol>
+      <label class="consent"><input type="checkbox" id="consent"> <span data-t="consent"></span></label>
+      <div class="actions">
+        <button class="btn brick big" id="btn-start" disabled data-t="start"></button>
+        <button class="linkish" id="btn-file" data-t="upload_instead"></button>
+        <input type="file" id="file" accept="video/*" capture="environment" hidden>
+      </div>
+      <p class="fine" data-t="privacy"></p>
+    </section>
+
+    <!-- live capture -->
+    <section class="screen live" id="s-live" hidden>
+      <video id="preview" playsinline muted autoplay></video>
+      <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="hud-top">
+        <span class="rec"><b></b><span id="timer">00:00</span></span>
+        <span class="code" id="code-chip"></span>
+      </div>
+      <ul class="views" id="views"></ul>
+      <div class="hint" id="hint" hidden></div>
+      <div class="caption" id="caption" aria-live="polite"></div>
+      <div class="hud-bottom">
+        <button class="btn ghost light" id="btn-mute" data-t="mute"></button>
+        <button class="btn green big" id="btn-finish" disabled data-t="finish"></button>
+      </div>
+    </section>
+
+    <!-- manual upload (no camera or a recorded file) -->
+    <section class="screen" id="s-manual" hidden>
+      <h2 data-t="manual_title"></h2>
+      <p data-t="manual_body"></p>
+      <div class="bigcode" id="manual-code"></div>
+      <ol class="mini" id="manual-views"></ol>
+      <button class="btn brick big" id="btn-pick" data-t="pick_video"></button>
+    </section>
+
+    <!-- uploading -->
+    <section class="screen center" id="s-upload" hidden>
+      <div class="spinner"></div>
+      <h2 data-t="uploading"></h2>
+      <div class="bar"><b id="upbar"></b></div>
+      <p class="fine" id="uppct"></p>
+    </section>
+
+    <!-- waiting and result -->
+    <section class="screen center" id="s-done" hidden>
+      <div class="tick" id="done-icon">✓</div>
+      <h2 id="done-title"></h2>
+      <p class="lead" id="done-msg"></p>
+    </section>
+
+    <!-- error -->
+    <section class="screen center" id="s-error" hidden>
+      <div class="tick bad">!</div>
+      <h2 data-t="error_title"></h2>
+      <p class="lead" id="err-msg"></p>
+      <button class="btn ghost" onclick="location.reload()" data-t="retry"></button>
+    </section>
+  </main>
+  <script src="/static/capture.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+.venv
+data
+samples
+.env
+tests
+.git
+.agents
+__pycache__
+*.pyc
+hosting
+deploy
+scripts
