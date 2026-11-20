@@ -10,3 +10,6 @@ __pycache__
 hosting
 deploy
 scripts
+data_mock
+.git
+hosting

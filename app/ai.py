@@ -27,6 +27,8 @@ from app.models import (
 
 logger = logging.getLogger("nirmaan.ai")
 
+VERTEX_INLINE_LIMIT = 18 * 1024 * 1024
+
 
 def _clean_json_text(raw: str) -> str:
     """Extracts the outer JSON object from model text using string indices (no regex)."""
@@ -39,7 +41,9 @@ def _clean_json_text(raw: str) -> str:
 
 
 class AI(Protocol):
-    async def upload_video(self, file_path: Path | str, mime_type: str = "video/webm") -> Any: ...
+    async def upload_video(
+        self, file_path: Path | str, mime_type: str = "video/webm", gcs_uri: str | None = None
+    ) -> Any: ...
     async def judge(self, video_ref: Any, prompt: str, chain: list[str] | None = None) -> tuple[JudgeResult, dict]: ...
     async def second_opinion(
         self, keyframes: list[bytes], prompt: str, exclude_model: str | None = None
@@ -53,7 +57,9 @@ class AI(Protocol):
     ) -> tuple[BorrowerMessage, dict]: ...
     async def text(self, prompt: str, model_chain: list[str] | None = None) -> tuple[str, dict]: ...
     async def read_plan(self, file_bytes: bytes, mime_type: str, prompt: str) -> tuple[PlanFacts, dict]: ...
-    async def copilot(self, prompt: str, tools: list[Any] | None = None) -> tuple[str, dict]: ...
+    async def copilot(
+        self, system: str, history: list[dict], question: str, tools: list[Any] | None = None
+    ) -> tuple[str, dict]: ...
     async def release(self, video_ref: Any) -> None: ...
 
 
@@ -273,28 +279,34 @@ class GeminiAI:
         raise RuntimeError(f"All models failed for {description}: {last_ex}") from last_ex
 
     async def upload_video(
-        self, file_path: Path | str, mime_type: str = "video/webm"
+        self, file_path: Path | str, mime_type: str = "video/webm", gcs_uri: str | None = None
     ) -> Any:
-        """Uploads video file using the Files API with polling (keyed client),
-        or prepares GCS URI / inline bytes when using Vertex AI.
+        """Prepares the video for the models.
+        Vertex AI: the Cloud Storage URI when the video lives in the bucket (no size limit, no re-upload),
+        inline bytes for small local files. Gemini API key: the Files API with polling.
         """
         path = Path(file_path)
         if not path.is_file():
             raise FileNotFoundError(f"Video file not found at {path}")
 
-        if mime_type == "video/webm" and path.suffix.lower() == ".mp4":
+        mime_type = (mime_type or "video/webm").split(";")[0].strip() or "video/webm"
+        if path.suffix.lower() == ".mp4":
             mime_type = "video/mp4"
 
         if self.use_vertex:
-            # Vertex AI can take GCS URI or inline bytes for small videos
-            # Small local video under 20MB can go inline
-            if path.stat().st_size <= 20 * 1024 * 1024:
-                data = path.read_bytes()
+            if gcs_uri:
                 return types.Part(
-                    inline_data=types.Blob(data=data, mime_type=mime_type),
+                    file_data=types.FileData(file_uri=gcs_uri, mime_type=mime_type),
                     video_metadata=types.VideoMetadata(fps=1.0),
                 )
-            return str(path)
+            if path.stat().st_size <= VERTEX_INLINE_LIMIT:
+                return types.Part(
+                    inline_data=types.Blob(data=path.read_bytes(), mime_type=mime_type),
+                    video_metadata=types.VideoMetadata(fps=1.0),
+                )
+            raise ValueError(
+                "Video is larger than the inline limit and is not in Cloud Storage. Upload it through the capture link."
+            )
 
         # Plan B: Keyed client via Files API with polling
         upload = await self.keyed.aio.files.upload(
@@ -354,7 +366,8 @@ class GeminiAI:
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=JudgeResult,
-            temperature=0.2,
+            temperature=0.0,
+            seed=7,
             media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW,
         )
 
@@ -392,7 +405,8 @@ class GeminiAI:
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=SceptoResult,
-            temperature=0.2,
+            temperature=0.0,
+            seed=7,
             media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW,
         )
 
@@ -668,22 +682,29 @@ class GeminiAI:
 
     async def copilot(
         self,
-        prompt: str,
+        system: str,
+        history: list[dict],
+        question: str,
         tools: list[Any] | None = None,
     ) -> tuple[str, dict]:
-        """Copilot reasoning with automatic function calling."""
-        chain = self.settings.model_text_chain
-        config = types.GenerateContentConfig(tools=tools) if tools else None
+        """Copilot over the lender's own data, with automatic function calling on read only tools."""
+        contents = [
+            types.Content(role=h["role"], parts=[types.Part(text=h["text"])]) for h in history[-10:]
+        ]
+        contents.append(types.Content(role="user", parts=[types.Part(text=question)]))
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            tools=tools or None,
+            temperature=0.2,
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=4),
+        )
 
         async def _call(model: str):
-            client = self.primary_client
-            return await client.aio.models.generate_content(
-                model=model,
-                contents=[prompt],
-                config=config,
+            return await self.primary_client.aio.models.generate_content(
+                model=model, contents=contents, config=config
             )
 
-        resp, usage = await self._execute_with_router(chain, _call, "copilot")
+        resp, usage = await self._execute_with_router(self.settings.model_copilot_chain, _call, "copilot")
         return (resp.text or "").strip(), usage
 
     async def probe_argon(self) -> bool:
@@ -765,7 +786,9 @@ class MockAI:
         m = re.search(r"challenge code(?: is)? '([0-9]{3})'", prompt)
         return m.group(1) if m else "542"
 
-    async def upload_video(self, file_path: Path | str, mime_type: str = "video/webm") -> Any:
+    async def upload_video(
+        self, file_path: Path | str, mime_type: str = "video/webm", gcs_uri: str | None = None
+    ) -> Any:
         return {"name": "mock_video", "path": str(file_path), "mime": mime_type}
 
     async def judge(
@@ -925,10 +948,16 @@ class MockAI:
 
     async def copilot(
         self,
-        prompt: str,
+        system: str,
+        history: list[dict],
+        question: str,
         tools: list[Any] | None = None,
     ) -> tuple[str, dict]:
-        return "Nirmaan Copilot: Inspection verified stage S3 with 92% confidence.", {"model": "mock-copilot", "tokens": 30}
+        summary = next((t for t in (tools or []) if getattr(t, "__name__", "") == "portfolio_summary"), None)
+        facts = summary() if summary else {}
+        return (
+            f"You have {facts.get('loans', 0)} loans and {facts.get('needs_review', 0)} visits waiting for an engineer."
+        ), {"model": "mock-copilot", "tokens": 30}
 
     async def release(self, video_ref: Any) -> None:
         pass
@@ -938,6 +967,8 @@ def make_ai(settings: Settings) -> AI:
     """Factory to instantiate AI service.
     Picks MockAI only when there is no key and Vertex is off.
     """
+    if (settings.ai or "auto").lower() == "mock":
+        return MockAI()
     has_key = bool(settings.gemini_api_key and settings.gemini_api_key.strip())
     if not has_key and not settings.use_vertex:
         return MockAI()

@@ -109,6 +109,10 @@ class GCSBlobStore:
         prefix = f"gs://{self.bucket_name}/"
         return key[len(prefix):] if key.startswith(prefix) else key.lstrip("/")
 
+    def gcs_uri(self, key: str) -> str:
+        """The gs:// address of an object, so Vertex AI reads the video straight from the bucket."""
+        return f"gs://{self.bucket_name}/{self._clean_key(key)}"
+
     def save(self, key: str, data: bytes, mime_type: str = "application/octet-stream") -> str:
         clean_key = self._clean_key(key)
         bucket = self._get_bucket()

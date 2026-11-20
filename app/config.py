@@ -33,6 +33,7 @@ class Settings(BaseSettings):
 
     # Backend & Infrastructure
     env: str = "dev"
+    ai: str = "auto"  # "auto" picks Gemini when a key or Vertex is set, "mock" forces the offline MockAI
     backend: str = "local"  # "local" or "gcp"
     use_vertex: bool = False
     vertex_location: str = "global"
@@ -93,10 +94,14 @@ class Settings(BaseSettings):
     model_embedding: str = "gemini-embedding-2"
     model_embedding_dims: int = 768
     model_text_chain: list[str] = [
-        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.1-flash-lite",
+    ]
+    model_copilot_chain: list[str] = [
         "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite",
+        "gemini-4-hydrogen",
     ]
     model_borrower_message: str = "gemini-3.5-flash-lite"
     model_precheck: str = "gemma-4-26b-a4b-it"

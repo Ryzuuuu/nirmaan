@@ -12,3 +12,5 @@ firebase.json
 .firebaserc
 deploy/lender_key.txt
 firebase-debug.log
+data_mock/
+.firebase/

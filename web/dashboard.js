@@ -97,7 +97,7 @@ async function homeView() {
     </div>
     <div class="card">
       ${cases.length ? `<table><thead><tr><th>Borrower</th><th>Loan</th><th>Stage reached</th><th>Latest visit</th><th>Updated</th></tr></thead><tbody>
-      ${cases.map((c) => `<tr class="link" data-id="${esc(c.id)}">
+      ${cases.map((c) => `<tr class="link" tabindex="0" role="link" data-id="${esc(c.id)}">
         <td><b>${esc(c.borrower_name)}</b><div class="sub">${esc(c.address || "")}</div></td>
         <td>${esc(c.loan_ref)}</td>
         <td>${c.current_stage ? `${esc(c.current_stage)} · ${esc(stageName(c.current_stage))}` : `<span class="sub">Not verified yet</span>`}</td>
@@ -149,7 +149,7 @@ async function reviewView() {
   $("#view").innerHTML = `
     <div class="head"><div><h1>Review queue</h1><p>Only the visits the system was not sure about. Everything else was decided automatically.</p></div></div>
     <div class="card">${pending.length ? `<table><thead><tr><th>Borrower</th><th>Loan</th><th>Needed</th><th>Waiting since</th></tr></thead><tbody>
-      ${pending.map((c) => `<tr class="link" data-id="${esc(c.id)}"><td><b>${esc(c.borrower_name)}</b></td><td>${esc(c.loan_ref)}</td>
+      ${pending.map((c) => `<tr class="link" tabindex="0" role="link" data-id="${esc(c.id)}"><td><b>${esc(c.borrower_name)}</b></td><td>${esc(c.loan_ref)}</td>
       <td>${esc(c.latest_visit.required_stage)} · ${esc(stageName(c.latest_visit.required_stage))}</td><td class="sub">${fmtTime(c.latest_visit.created_at)}</td></tr>`).join("")}
       </tbody></table>` : `<div class="empty">Nothing waiting. Every recent visit was decided automatically.</div>`}</div>`;
   document.querySelectorAll("tr.link").forEach((tr) => (tr.onclick = () => (location.hash = `/case/${tr.dataset.id}`)));
@@ -351,7 +351,7 @@ async function riskView() {
   $("#view").innerHTML = `
     <div class="head"><div><h1>Portfolio risk</h1><p>Every signal is explained. Nothing here is a black box score.</p></div></div>
     <div class="card">${rows.length ? `<table><thead><tr><th>Borrower</th><th>Risk</th><th>Signals</th><th>Stage</th><th>Released</th></tr></thead><tbody>
-    ${rows.map((r) => `<tr class="link" data-id="${esc(r.case_id)}"><td><b>${esc(r.borrower)}</b><div class="sub">${esc(r.loan_ref)}</div></td>
+    ${rows.map((r) => `<tr class="link" tabindex="0" role="link" data-id="${esc(r.case_id)}"><td><b>${esc(r.borrower)}</b><div class="sub">${esc(r.loan_ref)}</div></td>
       <td>${riskChip(r)}</td><td>${r.flags.length ? r.flags.map(esc).join("<br>") : `<span class="sub">No signals</span>`}</td>
       <td>${esc(r.current_stage || "None")}</td><td>${r.released_pct}%<div class="sub">${r.sanctioned ? inr(r.released_amount) : ""}</div></td></tr>`).join("")}
     </tbody></table>` : `<div class="empty">No loans yet.</div>`}</div>`;
@@ -380,7 +380,7 @@ async function analyticsView() {
   const tat = a.median_decision_s == null ? "None yet" : a.median_decision_s < 90 ? `${Math.round(a.median_decision_s)} s` : `${Math.round(a.median_decision_s / 60)} min`;
   const checks = Object.entries(a.checks);
   $("#view").innerHTML = `
-    <div class="head"><div><h1>Analytics</h1><p>Last 30 days. Decisions also stream to BigQuery for Looker Studio.</p></div></div>
+    <div class="head"><div><h1>Analytics</h1><p>Last 30 days, straight from every recorded decision.</p></div></div>
     <div class="stats">
       <div class="stat"><b>${a.decided}</b><span>Visits decided</span></div>
       <div class="stat"><b>${a.auto_rate == null ? "None" : Math.round(a.auto_rate * 100) + "%"}</b><span>Decided without an engineer</span></div>
@@ -403,7 +403,7 @@ async function analyticsView() {
 const md = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/^\s*[-*] /gm, "• ").replace(/\n/g, "<br>");
 let chat = [];
 async function copilotView() {
-  const ideas = ["Which loans should I worry about?", "What is waiting for an engineer?", "How much have we disbursed?", "Tell me about HL-2026-0042"];
+  const ideas = ["Which loans should I worry about?", "What is waiting for an engineer?", "How much have we disbursed?", "Which loan has the highest risk?"];
   $("#view").innerHTML = `
     <div class="head"><div><h1>Copilot</h1><p>Ask about your portfolio in plain language. Gemini answers only from your own loan data.</p></div></div>
     <div class="card chat"><div class="msgs" id="msgs"></div>
@@ -429,3 +429,9 @@ async function copilotView() {
   $("#ask").onsubmit = (e) => { e.preventDefault(); const q = $("#q").value; $("#q").value = ""; ask(q); };
   document.querySelectorAll(".idea").forEach((b) => (b.onclick = () => ask(b.textContent)));
 }
+
+// Accessibility: table rows that open a loan also open with Enter or Space for keyboard and screen reader users.
+document.addEventListener("keydown", (e) => {
+  const row = e.target.closest?.("tr.link");
+  if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); row.click(); }
+});

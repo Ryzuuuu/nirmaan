@@ -1,7 +1,7 @@
 """Disbursement ledger, loan risk scoring, and portfolio analytics."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from statistics import median
 from typing import Any, Sequence
 
@@ -159,6 +159,7 @@ def analytics(
     lessons: Sequence[Lesson],
     skill: LenderSkill,
     lessons_in_prompt: int = 5,
+    days: int = 30,
 ) -> dict[str, Any]:
     """Computes portfolio analytics summary."""
     decided_visits = [v for v in visits if v.status in ("decided", "reviewed") and v.decision]
@@ -217,6 +218,21 @@ def analytics(
         r = risk(c, visits_by_case.get(c.id, []), skill)
         risk_levels[r["level"]] = risk_levels.get(r["level"], 0) + 1
 
+    # Decisions per day for the chart, oldest first, using the outcome that stands after any engineer review.
+    today = datetime.now(timezone.utc).date()
+    per_day = {
+        (today - timedelta(days=i)).isoformat(): {"release": 0, "hold": 0, "review": 0} for i in range(days - 1, -1, -1)
+    }
+    for v in decided_visits:
+        when = v.decided_at or v.created_at
+        out = effective_outcome(v)
+        if when and out in ("release", "hold", "review"):
+            key = when.date().isoformat()
+            if key in per_day:
+                per_day[key][out] += 1
+    sanctioned = sum(c.sanctioned_amount or 0 for c in cases)
+    released = sum(ledger(c, visits_by_case.get(c.id, []), skill)["released_amount"] or 0 for c in cases)
+
     disagreements = sum(
         1 for l in lessons if l.engine_outcome and l.engine_outcome != l.engineer_outcome
     )
@@ -229,6 +245,9 @@ def analytics(
         "checks": checks_tally,
         "risk_levels": risk_levels,
         "tokens_per_check": round(total_tokens / token_visits) if token_visits else None,
+        "days": [{"date": d, **counts} for d, counts in per_day.items()],
+        "sanctioned": sanctioned,
+        "released": released,
         "lessons": {
             "total": len(lessons),
             "disagreements": disagreements,

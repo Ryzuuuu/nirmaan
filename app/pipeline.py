@@ -147,7 +147,10 @@ async def analyze_visit(
 
             async def _timed_upload():
                 tu = time.time()
-                ref = await ai.upload_video(local_video_path, mime_type=visit.video_mime or "video/webm")
+                gcs_uri = blobs.gcs_uri(video_key) if hasattr(blobs, "gcs_uri") else None
+                ref = await ai.upload_video(
+                    local_video_path, mime_type=visit.video_mime or "video/webm", gcs_uri=gcs_uri
+                )
                 timings["upload"] = round(time.time() - tu, 2)
                 return ref
 

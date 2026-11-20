@@ -60,3 +60,7 @@ input[type=text], input[type=password], input[type=number], input[type=tel], sel
 input:focus, select:focus, textarea:focus { border-color: var(--navy); }
 label.field { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Accessibility: a clear focus ring for keyboard users on every control. */
+:focus-visible { outline: 3px solid var(--brick-2); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--brick-2); outline-offset: 1px; }

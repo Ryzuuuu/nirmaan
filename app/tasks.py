@@ -73,5 +73,10 @@ async def process_pubsub_message(services: Services, raw_data: bytes | str) -> A
     if not visit:
         logger.warning("Pub/Sub message for unknown visit_id=%s; acknowledging.", visit_id)
         return None
+    # Pub/Sub delivers at least once. Only analyse a visit that is waiting for analysis, so a redelivered
+    # message never runs (and pays for) the same analysis twice.
+    if visit.status not in ("uploaded", "analyzing"):
+        logger.info("Skipping duplicate delivery for visit=%s in status %s", visit_id, visit.status)
+        return visit
 
     return await analyze_visit(services, visit_id, case_id)

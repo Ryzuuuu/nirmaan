@@ -9,21 +9,26 @@ from statistics import median
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
+from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
 from app.ai import AI, MockAI, make_ai
 from app.blobs import LocalBlobStore, make_blob_store
 from app.config import Settings, get_settings
+from app.copilot import build_tools, copilot_system
 from app.insights import analytics as compute_analytics, effective_outcome, ledger, risk
 from app.live import live_ws_handler
 from app.models import AuditEvent, Case, CaseCreate, Geo, Review, Visit, VisitCreate, now
 from app.pipeline import Services, apply_review
-from app.security import new_challenge_code, new_id, new_token, require_lender
+from app.prompts import plan_prompt
+from app.report import render_report
+from app.security import new_challenge_code, new_id, new_token, require_lender, sign_url, verify_signed_url
 from app.skills import LenderSkill, load_lender_skill
 from app.store import FirestoreRepo, Repo, SQLiteRepo
 from app.tasks import dispatch_analysis, process_pubsub_message
 import hmac
+import json
 
 logger = logging.getLogger("nirmaan.main")
 
@@ -58,6 +63,13 @@ STAGE_NAMES: dict[str, dict[str, str]] = {
 }
 
 MAX_VIDEO_BYTES = 500 * 1024 * 1024  # 500 MB
+MAX_PLAN_BYTES = 20 * 1024 * 1024
+PLAN_MIME = {"application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+
+
+class CopilotIn(BaseModel):
+    question: str
+    history: list[dict] = []
 
 
 def _get_services(request: Request) -> Services:
@@ -192,6 +204,8 @@ def create_app(
         response = await call_next(request)
         if request.url.path.startswith("/static"):
             response.headers["Cache-Control"] = "no-cache"
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
 
     # ── Health ────────────────────────────────────────────────────────────────
@@ -451,7 +465,13 @@ def create_app(
             raise HTTPException(403, "Invalid task secret")
 
         raw_body = await request.body()
-        visit = await process_pubsub_message(_get_services(request), raw_body)
+        try:
+            visit = await process_pubsub_message(_get_services(request), raw_body)
+        except Exception as ex:
+            # The pipeline has already marked the visit failed and written an audit event. Acknowledge the
+            # message, otherwise Pub/Sub retries it for days and pays for the same failing analysis each time.
+            logger.error("Analysis task failed and was acknowledged: %s", ex)
+            return {"status": "failed", "error": str(ex)[:200]}
         return {
             "status": "ok",
             "visit_id": visit.id if visit else None,
@@ -707,6 +727,8 @@ def create_app(
             raise HTTPException(404, "Visit not found")
         if not visit.video_key:
             raise HTTPException(400, "No video uploaded for this visit")
+        if visit.status in ("uploaded", "analyzing"):
+            raise HTTPException(409, "This visit is already being analysed")
 
         visit.status = "analyzing"
         visit.error = None
@@ -746,7 +768,103 @@ def create_app(
             lessons=lessons,
             skill=skill,
             lessons_in_prompt=settings.lessons_in_prompt,
+            days=max(7, min(days, 180)),
         )
+
+    @application.post("/api/cases/{case_id}/plan")
+    async def upload_plan(
+        case_id: str,
+        request: Request,
+        lender_id: str = Depends(require_lender),
+    ) -> dict[str, Any]:
+        """Upload the approved building plan. Gemini reads it once and every later visit is checked against it."""
+        repo = _get_repo(request)
+        case = repo.get_case(case_id)
+        if not case or case.lender_id != lender_id:
+            raise HTTPException(404, "Case not found")
+        mime = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if mime not in PLAN_MIME:
+            raise HTTPException(415, "Upload the plan as a PDF, JPEG, PNG or WebP file")
+        data = await request.body()
+        if not data:
+            raise HTTPException(400, "The plan file is empty")
+        if len(data) > MAX_PLAN_BYTES:
+            raise HTTPException(413, "The plan file is larger than 20 MB")
+        try:
+            facts, _usage = await request.app.state.ai.read_plan(data, mime, plan_prompt())
+        except Exception as ex:
+            logger.warning("Plan reading failed for %s: %s", case_id, ex)
+            raise HTTPException(502, "Gemini could not read this plan right now. Try again in a minute.")
+        key = f"cases/{case.id}/approved_plan.{PLAN_MIME[mime]}"
+        _get_blobs(request).save(key, data, mime_type=mime)
+        case.plan_key, case.plan_mime, case.plan_facts = key, mime, facts
+        repo.save_case(case)
+        repo.save_event(
+            AuditEvent(
+                id=new_id("ev"),
+                case_id=case.id,
+                actor=lender_id,
+                type="plan_uploaded",
+                detail={"floors_approved": facts.floors_approved},
+            )
+        )
+        return facts.model_dump(mode="json")
+
+    @application.post("/api/copilot")
+    async def copilot(
+        body: CopilotIn,
+        request: Request,
+        lender_id: str = Depends(require_lender),
+    ) -> dict[str, str]:
+        question = body.question.strip()[:800]
+        if not question:
+            raise HTTPException(400, "Ask a question")
+        history = [
+            {"role": h["role"], "text": h["text"][:2000]}
+            for h in body.history
+            if h.get("role") in ("user", "model") and isinstance(h.get("text"), str)
+        ]
+        tools = build_tools(_get_repo(request), lender_id, _get_skill(request))
+        fns = {f.__name__: f for f in tools}
+        # A compact snapshot up front answers most questions in one model call instead of several tool round trips.
+        snapshot = {
+            "summary": fns["portfolio_summary"](),
+            "risk_top": fns["portfolio_risk"]()[:15],
+            "review_queue": fns["visits_needing_review"]()[:15],
+        }
+        system = copilot_system(lender_id) + "\n\nCurrent portfolio snapshot (JSON):\n" + json.dumps(snapshot, default=str)
+        try:
+            answer, _usage = await request.app.state.ai.copilot(system, history, question, tools)
+        except Exception as ex:
+            logger.warning("Copilot failed: %s", ex)
+            raise HTTPException(502, "Copilot is busy right now. Try again in a minute.")
+        return {"answer": answer or "I could not find that in your loan data."}
+
+    @application.post("/api/visits/{visit_id}/report-link")
+    async def report_link(
+        visit_id: str,
+        request: Request,
+        lender_id: str = Depends(require_lender),
+    ) -> dict[str, str]:
+        visit = _get_repo(request).get_visit(visit_id)
+        if not visit or visit.lender_id != lender_id:
+            raise HTTPException(404, "Visit not found")
+        query = sign_url(f"report:{visit.id}", _get_settings(request).signing_secret, expires_in=900)
+        return {"url": f"/report/{visit.id}?{query}"}
+
+    @application.get("/report/{visit_id}", include_in_schema=False)
+    async def report_page(visit_id: str, exp: int, sig: str, request: Request) -> HTMLResponse:
+        if not verify_signed_url(f"report:{visit_id}", exp, sig, _get_settings(request).signing_secret):
+            raise HTTPException(403, "This report link has expired. Open it again from the dashboard.")
+        repo = _get_repo(request)
+        visit = repo.get_visit(visit_id)
+        case = repo.get_case(visit.case_id) if visit else None
+        if not visit or not case:
+            raise HTTPException(404, "Visit not found")
+        html = render_report(
+            case, _serialize_visit(visit, request), _get_skill(request), repo.list_events_for_case(case.id)
+        )
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     web_dir = Path("web")
     if web_dir.exists():

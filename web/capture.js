@@ -303,6 +303,7 @@ async function upload(blob, type, name) {
         const p = Math.round((e.loaded / e.total) * 100);
         $("upbar").style.width = p + "%";
         $("uppct").textContent = p + "%";
+        $("upbar-wrap").setAttribute("aria-valuenow", String(p));
       };
       x.onload = () => (x.status < 300 ? res() : rej(new Error(`Upload failed (${x.status})`)));
       x.onerror = () => rej(new Error("Network error during upload"));
