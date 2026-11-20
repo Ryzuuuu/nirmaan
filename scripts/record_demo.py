@@ -9,6 +9,7 @@ A visible cursor moves to every field and button, and text is typed slowly, so a
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import sys
 import time
@@ -22,6 +23,7 @@ BASE, OUT, VIDEO = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
 CAMERA = sys.argv[4] if len(sys.argv) > 4 else None
 MIC = sys.argv[5] if len(sys.argv) > 5 else None
 LIVE_SECONDS = 72
+BORROWER_ONLY = bool(os.environ.get("NIRMAAN_REC_BORROWER_ONLY"))
 KEY = "demo-lender-key"
 DB = Path(r"D:\nirmaan-buildathon\data_demo\nirmaan.db")
 TIU = {"latitude": 22.5758, "longitude": 88.4272}  # Techno India University, Salt Lake Sector V, Kolkata
@@ -133,6 +135,18 @@ def set_code_for_footage(capture_url: str, code: str = "417") -> None:
     assert n == 1, "visit not found for the capture link"
 
 
+def api_visit() -> str:
+    """Borrower only takes: the same loan as the lender scenes, created through the API."""
+    with httpx.Client(base_url=BASE, timeout=30, headers={"X-Lender-Key": KEY}) as c:
+        case = c.post("/api/cases", json={
+            "borrower_name": "Rina Das", "loan_ref": "HL-KOL-2611", "borrower_phone": "9830012345",
+            "address": "Techno India University, EM 4, Sector V, Salt Lake, Kolkata", "plot_lat": 22.5758,
+            "plot_lng": 88.4272, "sanctioned_amount": 2500000, "language": "hi"}).raise_for_status().json()
+        visit = c.post(f"/api/cases/{case['id']}/visits", json={"required_stage": "S6", "instalment": 1,
+                       "note": "Final instalment, finished building"}).raise_for_status().json()
+    return visit["capture_url"]
+
+
 def main() -> None:
     seed_background_loans()
     with sync_playwright() as p:
@@ -143,46 +157,50 @@ def main() -> None:
             if MIC:
                 args.append(f"--use-file-for-fake-audio-capture={MIC}")
         browser = p.chromium.launch(headless=True, args=args)
-        lender_ctx = browser.new_context(
-            viewport={"width": 1440, "height": 900}, record_video_dir=str(OUT / "lender"),
-            record_video_size={"width": 1440, "height": 900}, locale="en-IN",
-        )
-        lender_ctx.add_init_script(CURSOR_JS % "false")
-        lp = lender_ctx.new_page()
-        mark("lender_start")
-        L = Actor(lp)
-        lp.goto(f"{BASE}/dashboard")
-        lp.wait_for_selector("#key")
-        time.sleep(1.2)
-        L.type(lp.locator("#key"), KEY, delay=60)
-        L.click(lp.get_by_role("button", name="Sign in"), pause=1.8)
+        if BORROWER_ONLY:
+            capture_url = api_visit()
+            set_code_for_footage(capture_url)
+        else:
+            lender_ctx = browser.new_context(
+                viewport={"width": 1440, "height": 900}, record_video_dir=str(OUT / "lender"),
+                record_video_size={"width": 1440, "height": 900}, locale="en-IN",
+            )
+            lender_ctx.add_init_script(CURSOR_JS % "false")
+            lp = lender_ctx.new_page()
+            mark("lender_start")
+            L = Actor(lp)
+            lp.goto(f"{BASE}/dashboard")
+            lp.wait_for_selector("#key")
+            time.sleep(1.2)
+            L.type(lp.locator("#key"), KEY, delay=60)
+            L.click(lp.get_by_role("button", name="Sign in"), pause=1.8)
 
-        # New loan for a site at Techno India University
-        L.click(lp.locator("#new-case"), pause=0.9)
-        f = lp.locator("#f")
-        L.type(f.locator("[name=borrower_name]"), "Rina Das")
-        L.type(f.locator("[name=loan_ref]"), "HL-KOL-2611")
-        L.type(f.locator("[name=borrower_phone]"), "9830012345", delay=60)
-        L.type(f.locator("[name=address]"), "Techno India University, EM 4, Sector V, Salt Lake, Kolkata", delay=45)
-        L.type(f.locator("[name=plot_lat]"), "22.5758", delay=90)
-        L.type(f.locator("[name=plot_lng]"), "88.4272", delay=90)
-        L.type(f.locator("[name=sanctioned_amount]"), "2500000", delay=90)
-        L.select(f.locator("[name=language]"), "hi")
-        L.click(f.get_by_role("button", name="Create loan"), pause=2.0)
+            # New loan for a site at Techno India University
+            L.click(lp.locator("#new-case"), pause=0.9)
+            f = lp.locator("#f")
+            L.type(f.locator("[name=borrower_name]"), "Rina Das")
+            L.type(f.locator("[name=loan_ref]"), "HL-KOL-2611")
+            L.type(f.locator("[name=borrower_phone]"), "9830012345", delay=60)
+            L.type(f.locator("[name=address]"), "Techno India University, EM 4, Sector V, Salt Lake, Kolkata", delay=45)
+            L.type(f.locator("[name=plot_lat]"), "22.5758", delay=90)
+            L.type(f.locator("[name=plot_lng]"), "88.4272", delay=90)
+            L.type(f.locator("[name=sanctioned_amount]"), "2500000", delay=90)
+            L.select(f.locator("[name=language]"), "hi")
+            L.click(f.get_by_role("button", name="Create loan"), pause=2.0)
 
-        # Request the site visit for the finished stage
-        L.scroll(500, pause=0.8)
-        L.scroll(-500, pause=0.6)
-        L.click(lp.locator("#new-visit"), pause=0.9)
-        f = lp.locator("#f")
-        L.select(f.locator("[name=required_stage]"), "S6")
-        L.type(f.locator("[name=note]"), "Final instalment, finished building", delay=55)
-        L.click(f.get_by_role("button", name="Create link"), pause=1.6)
-        capture_url = lp.locator(".linkbox input").first.input_value()
-        L.move_to(lp.locator(".linkbox input").first, pause=1.2)
-        set_code_for_footage(capture_url)
-        L.click(lp.get_by_role("button", name="Done"), pause=1.0)
-        mark("lender_link_ready")
+            # Request the site visit for the finished stage
+            L.scroll(500, pause=0.8)
+            L.scroll(-500, pause=0.6)
+            L.click(lp.locator("#new-visit"), pause=0.9)
+            f = lp.locator("#f")
+            L.select(f.locator("[name=required_stage]"), "S6")
+            L.type(f.locator("[name=note]"), "Final instalment, finished building", delay=55)
+            L.click(f.get_by_role("button", name="Create link"), pause=1.6)
+            capture_url = lp.locator(".linkbox input").first.input_value()
+            L.move_to(lp.locator(".linkbox input").first, pause=1.2)
+            set_code_for_footage(capture_url)
+            L.click(lp.get_by_role("button", name="Done"), pause=1.0)
+            mark("lender_link_ready")
 
         # Borrower on a phone
         phone_ctx = browser.new_context(
@@ -231,6 +249,11 @@ def main() -> None:
         time.sleep(4)
         mark("borrower_end")
         phone_ctx.close()
+        if BORROWER_ONLY:
+            browser.close()
+            (OUT / "timeline.json").write_text(json.dumps(timeline, indent=2))
+            print("borrower video in", OUT)
+            return
 
         # Lender reviews the decision
         mark("lender_review_start")

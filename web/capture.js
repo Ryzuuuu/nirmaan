@@ -115,6 +115,9 @@ async function init() {
 // ------------------------------------------------------------------ live capture
 const VIEWS = ["code", "front", "sides", "top", "inside_ceiling", "landmark"];
 let stream, recorder, chunks = [], ws, micCtx, playCtx, playAt = 0, sources = [], muted = false;
+// The guide's audio arrives faster than it plays, so it queues. Captions and ticks wait for the voice:
+// a caption shows when its audio starts, a view ticks when the guide has finished saying it.
+let lastAudioStart = 0, syncTimers = [];
 let frameTimer, clock, t0, mime = "";
 
 async function startLive() {
@@ -191,15 +194,24 @@ async function connectGuide() {
       return;
     }
     const m = JSON.parse(e.data);
-    if (m.type === "caption" && m.who === "guide") setCaption(m.text);
+    if (m.type === "caption" && m.who === "guide") atVoice(lastAudioStart, () => setCaption(m.text));
     else if (m.type === "say") speak(m.text, m.lang);
-    else if (m.type === "view") tick(m.view);
+    else if (m.type === "view") atVoice(playAt, () => tick(m.view));
     else if (m.type === "interrupted") stopPlayback();
     else if (m.type === "done") {
-      $("btn-finish").disabled = false;
-      $("btn-finish").classList.add("pulse");
+      atVoice(playAt, () => {
+        $("btn-finish").disabled = false;
+        $("btn-finish").classList.add("pulse");
+      });
     } else if (m.type === "error") setCaption("⚠ " + m.message);
   };
+}
+
+function atVoice(when, fn) {
+  // Run fn when the queued voice reaches `when` (AudioContext time), or now if nothing is queued or muted.
+  const wait = muted || !playCtx ? 0 : Math.max(0, (when - playCtx.currentTime) * 1000);
+  if (wait < 30) return fn();
+  syncTimers.push(setTimeout(fn, wait));
 }
 
 function send(tag, payload) {
@@ -234,6 +246,7 @@ function playPcm(buf) {
   s.buffer = ab;
   s.connect(playCtx.destination);
   playAt = Math.max(playAt, playCtx.currentTime + 0.03);
+  lastAudioStart = playAt;
   s.start(playAt);
   playAt += ab.duration;
   sources.push(s);
@@ -243,6 +256,7 @@ function stopPlayback() {
   sources.forEach((s) => { try { s.stop(); } catch {} });
   sources = [];
   playAt = 0;
+  lastAudioStart = 0;
   speechSynthesis.cancel();
 }
 function speak(text, lang) {

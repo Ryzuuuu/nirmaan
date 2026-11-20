@@ -251,7 +251,7 @@ def create_app(
     @application.get("/api/blobs/{key:path}")
     async def serve_blob(key: str, exp: int, sig: str, request: Request) -> Response:
         blobs = _get_blobs(request)
-        if not isinstance(blobs, LocalBlobStore):
+        if not hasattr(blobs, "verify_signature"):
             raise HTTPException(404, "Blob not found")
         if not blobs.verify_signature(key, int(exp), sig):
             raise HTTPException(403, "Invalid or expired blob link")

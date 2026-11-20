@@ -20,6 +20,7 @@ from PIL import Image, ImageChops, ImageDraw
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 VOICE = Path(sys.argv[3]) if len(sys.argv) > 3 else None
+BRAW = Path(sys.argv[4]) if len(sys.argv) > 4 else RAW  # borrower scenes may come from a separate take
 W, H, NAVY = 1440, 900, (14, 26, 43)
 LENDER_SPEED = 1.45
 WAIT_SECONDS = 4.0
@@ -48,17 +49,18 @@ def phone_frame(path: Path) -> tuple[int, int, int, int]:
 
 
 t = json.loads((RAW / "timeline.json").read_text())
-lender, phone = longest(RAW / "lender"), longest(RAW / "borrower")
-lo, bo = t["lender_start"], t["borrower_start"]
-live = "borrower_live" in t
-up = t["borrower_uploading"] - bo + 2.0
-wait_end = t["borrower_result"] - bo - 0.5
+tb = json.loads((BRAW / "timeline.json").read_text())
+lender, phone = longest(RAW / "lender"), longest(BRAW / "borrower")
+lo, bo = t["lender_start"], tb["borrower_start"]
+live = "borrower_live" in tb
+up = tb["borrower_uploading"] - bo + 2.0
+wait_end = tb["borrower_result"] - bo - 0.5
 
 segments = [  # (source, start, end, speed)
     ("L", 0.0, t["lender_link_ready"] - lo + 0.4, LENDER_SPEED),
     ("B", 0.3, up, 1.0),
     ("B", up, wait_end, max(1.0, (wait_end - up) / WAIT_SECONDS)),
-    ("B", wait_end, t["borrower_end"] - bo, 1.0),
+    ("B", wait_end, tb["borrower_end"] - bo, 1.0),
     ("L", t["lender_review_start"] - lo + 0.3, t["lender_end"] - lo, LENDER_SPEED),
 ]
 
@@ -102,7 +104,7 @@ if VOICE and live:
     meta = json.loads(VOICE.with_suffix(".json").read_text())
     with wave.open(str(VOICE)) as w:
         voice = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
-    offset = meta["start_epoch"] - (t["t0_epoch"] + bo)  # voice start, in borrower video time
+    offset = meta["start_epoch"] - (tb["t0_epoch"] + bo)  # voice start, in borrower video time
     seg_a, seg_b = segments[1][1], segments[1][2]
     out0 = int(durations[0] * RATE)
     idx = np.arange(int((seg_b - seg_a) * RATE))

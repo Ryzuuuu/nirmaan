@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import logging
 import hmac
 import time
 from pathlib import Path
 from typing import Any, Protocol
 
 from app.config import Settings
+
+
+logger = logging.getLogger("nirmaan.blobs")
 
 
 class BlobStore(Protocol):
@@ -180,8 +184,23 @@ class GCSBlobStore:
 
         return blob.generate_signed_url(**kwargs)
 
+    def sign_key(self, key: str, expires_at: int) -> str:
+        msg = f"{key}:{expires_at}".encode("utf-8")
+        return hmac.new(self.settings.signing_secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+    def verify_signature(self, key: str, expires_at: int, sig: str) -> bool:
+        if time.time() > expires_at:
+            return False
+        return hmac.compare_digest(self.sign_key(key, expires_at), sig)
+
     def signed_url(self, key: str, expires_in_s: int = 3600) -> str:
-        return self._sign_v4(key, method="GET", expires_in_s=expires_in_s)
+        try:
+            return self._sign_v4(key, method="GET", expires_in_s=expires_in_s)
+        except Exception as ex:
+            # Without IAM signBlob (a laptop instead of Cloud Run), serve through the app with our own signed link.
+            logger.info("GCS signing unavailable (%s), using an app proxied link", ex.__class__.__name__)
+            exp = int(time.time() + expires_in_s)
+            return f"/api/blobs/{self._clean_key(key)}?exp={exp}&sig={self.sign_key(self._clean_key(key), exp)}"
 
     def signed_upload_url(self, key: str, mime_type: str = "video/webm", expires_in_s: int = 900) -> str:
         return self._sign_v4(key, method="PUT", expires_in_s=expires_in_s, content_type=mime_type)
