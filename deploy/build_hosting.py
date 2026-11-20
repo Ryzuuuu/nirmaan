@@ -38,7 +38,17 @@ def main() -> None:
                 {
                     "source": "/static/**",
                     "headers": [{"key": "Cache-Control", "value": "no-cache"}],
-                }
+                },
+                {
+                    "source": "**",
+                    "headers": [
+                        {"key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: wss:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:"},
+                        {"key": "X-Frame-Options", "value": "DENY"},
+                        {"key": "X-Content-Type-Options", "value": "nosniff"},
+                        {"key": "Referrer-Policy", "value": "strict-origin-when-cross-origin"},
+                        {"key": "Permissions-Policy", "value": "camera=(self), microphone=(self), geolocation=(self)"},
+                    ],
+                },
             ],
             "rewrites": [
                 {"source": "/api/**", "run": {"serviceId": args.service, "region": args.region}},

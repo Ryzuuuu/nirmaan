@@ -143,3 +143,13 @@ def test_borrower_sees_engineer_outcome_after_review():
     released = SimpleNamespace(review=SimpleNamespace(outcome="release"), borrower_message="An engineer will check soon")
     assert "কিস্তি" in _borrower_message(released, "bn")
     assert "released" in _borrower_message(released, "en")
+
+
+def test_wrong_lender_keys_are_rate_limited(tmp_path):
+    from app import security
+
+    security._FAILED.clear()
+    with TestClient(_app(tmp_path)) as client:
+        codes = [client.get("/api/stats", headers={"X-Lender-Key": f"guess-{i}"}).status_code for i in range(22)]
+    assert codes[0] == 401 and codes[-1] == 429
+    security._FAILED.clear()

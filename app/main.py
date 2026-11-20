@@ -221,6 +221,10 @@ def create_app(
         description="AI site verification for Indian home loans",
         version="0.3.0",
         lifespan=lifespan,
+        # No public API explorer in production. Local and test runs keep /docs.
+        docs_url=None if getattr(custom_settings or get_settings(), "backend", "") == "gcp" else "/docs",
+        redoc_url=None if getattr(custom_settings or get_settings(), "backend", "") == "gcp" else "/redoc",
+        openapi_url=None if getattr(custom_settings or get_settings(), "backend", "") == "gcp" else "/openapi.json",
     )
 
     @application.middleware("http")
@@ -230,6 +234,9 @@ def create_app(
             response.headers["Cache-Control"] = "no-cache"
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(self)")
         return response
 
     # ── Health ────────────────────────────────────────────────────────────────

@@ -381,6 +381,7 @@ function showResult(msg) {
   show("s-done");
 }
 
+$("btn-retry")?.addEventListener("click", () => location.reload());
 init();
 
 // On device quality check: a cheap brightness and sharpness estimate every second, so the borrower fixes
