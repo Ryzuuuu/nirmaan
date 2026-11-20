@@ -17,6 +17,7 @@ from app.ai import AI, MockAI, make_ai
 from app.blobs import LocalBlobStore, make_blob_store
 from app.config import Settings, get_settings
 from app.copilot import build_tools, copilot_system
+from app.integrations import DecisionSink, verify_payload
 from app.insights import analytics as compute_analytics, effective_outcome, ledger, risk
 from app.live import live_ws_handler
 from app.models import AuditEvent, Case, CaseCreate, Geo, Review, Visit, VisitCreate, now
@@ -181,7 +182,7 @@ def create_app(
         skill = load_lender_skill(skill_path)
         app.state.skill = skill
 
-        app.state.services = Services(settings=settings, repo=repo, blobs=blobs, ai=ai)
+        app.state.services = Services(settings=settings, repo=repo, blobs=blobs, ai=ai, sink=DecisionSink(settings))
         probe_task = None
         if hasattr(ai, "run_argon_probe_loop") and settings.use_vertex:
             import asyncio
@@ -478,6 +479,27 @@ def create_app(
             "outcome": effective_outcome(visit) if visit else None,
         }
 
+    @application.post("/internal/lender-system/webhook", include_in_schema=False)
+    async def demo_lender_system(request: Request) -> dict[str, str]:
+        """Stands in for a lender's loan system in the demo: it verifies the signature like a real receiver would
+        and records that the loan system accepted the decision."""
+        body = await request.body()
+        settings = _get_settings(request)
+        if not verify_payload(settings.webhook_secret, body, request.headers.get("X-Nirmaan-Signature", "")):
+            raise HTTPException(401, "Bad signature")
+        data = json.loads(body)
+        _get_repo(request).save_event(
+            AuditEvent(
+                id=new_id("ev"),
+                case_id=data["case_id"],
+                visit_id=data.get("visit_id"),
+                actor="loan system",
+                type="loan_system_updated",
+                detail={"event": data.get("event"), "outcome": data.get("outcome")},
+            )
+        )
+        return {"status": "accepted"}
+
     # ── Lender dashboard routes ───────────────────────────────────────────────
 
     @application.get("/api/me")
@@ -711,6 +733,11 @@ def create_app(
             set_anchor=bool(body.get("set_anchor", False)),
         )
         updated = apply_review(services, visit_id, rev, actor=rev.reviewer)
+        case = repo.get_case(updated.case_id)
+        if case:
+            from app.pipeline import _publish
+
+            await _publish(services, "visit.reviewed", case, updated)
         return _serialize_visit(updated, request)
 
     @application.post("/api/visits/{visit_id}/reanalyze")

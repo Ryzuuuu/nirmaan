@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
+from pathlib import Path
 import logging
 from typing import Any
 
@@ -187,6 +189,44 @@ class GeminiLiveSession:
                     )
 
 
+class _GuideAudioRecorder:
+    """Optional, off by default: keeps what the guide said, placed in time the way the phone plays it, so a demo
+    recording can carry the real voice. Enabled only with NIRMAAN_LIVE_RECORD_AUDIO=true on a local server."""
+
+    RATE = 24000
+
+    def __init__(self, settings, visit_id: str) -> None:
+        self.path = Path(settings.data_dir) / "live_audio" / f"{visit_id}.wav"
+        self.start = time.time()
+        self.chunks: list[tuple[float, bytes]] = []
+
+    def add(self, pcm: bytes) -> None:
+        self.chunks.append((time.time() - self.start, pcm))
+
+    def save(self) -> None:
+        import wave
+
+        if not self.chunks:
+            return
+        play_at = 0.0
+        placed: list[tuple[int, bytes]] = []
+        for t, pcm in self.chunks:
+            play_at = max(play_at, t + 0.03)
+            placed.append((int(play_at * self.RATE) * 2, pcm))
+            play_at += len(pcm) / 2 / self.RATE
+        total = max(off + len(p) for off, p in placed)
+        buf = bytearray(total)
+        for off, p in placed:
+            buf[off:off + len(p)] = p
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(self.path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(self.RATE)
+            w.writeframes(bytes(buf))
+        self.path.with_suffix(".json").write_text(json.dumps({"start_epoch": self.start}))
+
+
 # ── WebSocket handler ─────────────────────────────────────────────────────────
 
 async def live_ws_handler(
@@ -213,7 +253,11 @@ async def live_ws_handler(
         except Exception:
             pass
 
+    recorder = _GuideAudioRecorder(settings, visit.id) if getattr(settings, "live_record_audio", False) else None
+
     async def _send_audio(pcm: bytes) -> None:
+        if recorder:
+            recorder.add(pcm)
         try:
             await websocket.send_bytes(b"\x01" + pcm)
         except Exception:
@@ -228,9 +272,9 @@ async def live_ws_handler(
                 if kind == "audio":
                     await _send_audio(payload)
                 elif kind == "caption":
-                    await _send_json({"type": "caption", "text": payload})
+                    await _send_json({"type": "caption", "who": "guide", "text": payload})
                 elif kind == "view":
-                    await _send_json({"type": "view", "code": payload})
+                    await _send_json({"type": "view", "view": payload})
                 elif kind == "done":
                     await _send_json({"type": "done"})
                     break
@@ -300,9 +344,9 @@ async def live_ws_handler(
                             if kind == "audio":
                                 await _send_audio(payload)
                             elif kind == "caption":
-                                await _send_json({"type": "caption", "text": payload})
+                                await _send_json({"type": "caption", "who": "guide", "text": payload})
                             elif kind == "view":
-                                await _send_json({"type": "view", "code": payload})
+                                await _send_json({"type": "view", "view": payload})
                             elif kind == "done":
                                 await _send_json({"type": "done"})
                                 finished.set()
@@ -327,7 +371,11 @@ async def live_ws_handler(
             logger.info("Phone disconnected from live session for visit %s", visit.id)
         except Exception as ex:
             logger.exception("Live session error for visit %s: %s", visit.id, ex)
-            await _send_json({"type": "error", "detail": str(ex)})
+            await _send_json({"type": "error", "message": "The voice guide stopped. Keep filming, then tap finish."})
 
-    await _run_session()
+    try:
+        await _run_session()
+    finally:
+        if recorder:
+            recorder.save()
 

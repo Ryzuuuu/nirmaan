@@ -18,12 +18,16 @@ import httpx
 from playwright.sync_api import Page, sync_playwright
 
 BASE, OUT, VIDEO = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+# Optional live mode: a fake camera file (.y4m) and fake microphone file (.wav) drive the real Gemini Live guide
+CAMERA = sys.argv[4] if len(sys.argv) > 4 else None
+MIC = sys.argv[5] if len(sys.argv) > 5 else None
+LIVE_SECONDS = 72
 KEY = "demo-lender-key"
 DB = Path(r"D:\nirmaan-buildathon\data_demo\nirmaan.db")
 TIU = {"latitude": 22.5758, "longitude": 88.4272}  # Techno India University, Salt Lake Sector V, Kolkata
 OUT.mkdir(parents=True, exist_ok=True)
 T0 = time.time()
-timeline: dict[str, float] = {}
+timeline: dict[str, float] = {"t0_epoch": T0}
 
 
 def mark(name: str) -> None:
@@ -69,7 +73,10 @@ class Actor:
         self.x, self.y = 700, 450
 
     def move_to(self, locator, pause: float = 0.25) -> None:
-        locator.scroll_into_view_if_needed()
+        try:
+            locator.scroll_into_view_if_needed(timeout=2500)
+        except Exception:
+            pass  # an animated button is never "stable", its box is still fine to aim at
         b = locator.bounding_box()
         tx, ty = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
         dist = ((tx - self.x) ** 2 + (ty - self.y) ** 2) ** 0.5
@@ -129,7 +136,13 @@ def set_code_for_footage(capture_url: str, code: str = "417") -> None:
 def main() -> None:
     seed_background_loans()
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        args = []
+        if CAMERA:
+            args = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+                    f"--use-file-for-fake-video-capture={CAMERA}", "--autoplay-policy=no-user-gesture-required"]
+            if MIC:
+                args.append(f"--use-file-for-fake-audio-capture={MIC}")
+        browser = p.chromium.launch(headless=True, args=args)
         lender_ctx = browser.new_context(
             viewport={"width": 1440, "height": 900}, record_video_dir=str(OUT / "lender"),
             record_video_size={"width": 1440, "height": 900}, locale="en-IN",
@@ -175,7 +188,7 @@ def main() -> None:
         phone_ctx = browser.new_context(
             viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
             record_video_dir=str(OUT / "borrower"), record_video_size={"width": 390, "height": 844},
-            geolocation=TIU, permissions=["geolocation"], locale="hi-IN",
+            geolocation=TIU, permissions=["geolocation", "camera", "microphone"], locale="hi-IN",
         )
         phone_ctx.add_init_script(CURSOR_JS % "true")
         bp = phone_ctx.new_page()
@@ -186,13 +199,28 @@ def main() -> None:
         bp.wait_for_selector("#s-welcome:not([hidden])")
         time.sleep(2.5)
         B.click(bp.locator("#consent"), pause=0.9)
-        B.click(bp.locator("#btn-file"), pause=1.5)
-        bp.wait_for_selector("#s-manual:not([hidden])")
-        time.sleep(2.5)
-        B.move_to(bp.locator("#manual-code"), pause=1.5)
-        with bp.expect_file_chooser() as fc:
-            B.click(bp.locator("#btn-pick"), pause=0.2)
-        fc.value.set_files(str(VIDEO))
+        if CAMERA:
+            B.click(bp.locator("#btn-start"), pause=0.5)
+            bp.wait_for_selector("#s-live:not([hidden])", timeout=30_000)
+            mark("borrower_live")
+            start = time.time()
+            B.move_to(bp.locator("#code-chip"), pause=0.5)
+            while time.time() - start < LIVE_SECONDS:
+                if bp.locator("#btn-finish.pulse").count():
+                    break
+                time.sleep(1)
+            ticks = bp.locator("#views li.ok").count()
+            print("views ticked by the guide:", ticks, flush=True)
+            bp.wait_for_function("!document.getElementById('btn-finish').disabled", timeout=60_000)
+            B.click(bp.locator("#btn-finish"), pause=0.2)
+        else:
+            B.click(bp.locator("#btn-file"), pause=1.5)
+            bp.wait_for_selector("#s-manual:not([hidden])")
+            time.sleep(2.5)
+            B.move_to(bp.locator("#manual-code"), pause=1.5)
+            with bp.expect_file_chooser() as fc:
+                B.click(bp.locator("#btn-pick"), pause=0.2)
+            fc.value.set_files(str(VIDEO))
         mark("borrower_uploading")
         bp.wait_for_selector("#s-done:not([hidden])", timeout=180_000)
         mark("borrower_waiting")

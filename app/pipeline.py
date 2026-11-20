@@ -342,6 +342,7 @@ async def analyze_visit(
                     repo.save_case(case)
 
             repo.save_visit(visit)
+            await _publish(services, "visit.decided", case, visit)
 
             # 9. After decision is saved: generate at most 2 Nano Banana annotations (in parallel)
             #    and the structured BorrowerMessage (in parallel), plus release video upload.
@@ -463,6 +464,15 @@ async def analyze_visit(
                 temp_video_file.unlink()
             except Exception:
                 pass
+
+
+async def _publish(services: Services, event: str, case: Any, visit: Visit) -> None:
+    from app.integrations import publish_decision
+
+    try:
+        await publish_decision(services, event, case, visit)
+    except Exception as ex:  # integrations must never break a decision
+        logger.warning("Publishing %s failed: %s", event, ex)
 
 
 def apply_review(

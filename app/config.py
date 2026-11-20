@@ -53,6 +53,12 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8090"
     live_ws_origin: str = ""
 
+    # Integrations
+    webhook_url: str = ""  # the lender's loan system receives every decision here, signed with HMAC SHA256
+    webhook_secret: str = "dev-webhook-secret"
+    live_record_audio: bool = False  # local demo recordings only: keep the guide voice as a WAV
+    bigquery_table: str = ""  # project.dataset.table for the decision stream in cloud mode
+
     # Timeouts & Limits
     request_timeout: float = 90.0
     analysis_timeout: float = 300.0

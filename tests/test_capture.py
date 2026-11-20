@@ -383,6 +383,7 @@ def test_live_ws_mock_guide(tmp_path):
         assert r.status_code == 200
 
         received_types: list[str] = []
+        messages: list[dict] = []
         with client.websocket_connect(f"/api/capture/{token}/live") as ws:
             for _ in range(30):
                 try:
@@ -394,8 +395,12 @@ def test_live_ws_mock_guide(tmp_path):
                 elif "text" in data:
                     msg = json.loads(data["text"])
                     received_types.append(msg["type"])
+                    messages.append(msg)
                     if msg["type"] == "done":
                         break
 
         assert len(received_types) > 0
+        # The phone page only shows captions marked as the guide's and ticks views by the "view" field
+        assert any(m["type"] == "caption" and m.get("who") == "guide" and m.get("text") for m in messages)
+        assert all("view" in m for m in messages if m["type"] == "view")
         assert "done" in received_types

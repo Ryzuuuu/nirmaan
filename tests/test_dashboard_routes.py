@@ -104,3 +104,31 @@ def test_failed_task_is_acknowledged_so_pubsub_does_not_retry(tmp_path):
         r = client.post("/internal/tasks/analyze?secret=task-secret", json=envelope)
         assert r.status_code == 200 and r.json()["status"] == "failed"
         assert repo.get_visit(visit["id"]).status == "failed"
+
+
+def test_decisions_stream_to_analytics_and_signed_webhook(tmp_path, monkeypatch):
+    import app.integrations as integ
+    from app.integrations import sign_payload, verify_payload
+
+    sent = []
+
+    async def fake_send(settings, payload):
+        sent.append(payload["event"])
+        return True, "HTTP 200"
+
+    monkeypatch.setattr(integ, "send_webhook", fake_send)
+    app = _app(tmp_path)
+    with TestClient(app) as client:
+        client.app.state.settings.webhook_url = "http://loan-system.test/hook"
+        _, visit = _case_with_visit(client, tmp_path)
+        client.post(f"/api/visits/{visit['id']}/review", headers=H,
+                    json={"reviewer": "Er. Roy", "outcome": "release", "note": "ok", "set_anchor": True})
+        rows = (tmp_path / "data" / "exports" / "decisions.jsonl").read_text(encoding="utf-8").splitlines()
+        assert [json.loads(r)["event"] for r in rows] == ["visit.decided", "visit.reviewed"]
+        assert sent == ["visit.decided", "visit.reviewed"]
+        events = client.get(f"/api/cases/{visit['case_id']}", headers=H).json()["events"]
+        assert sum(e["type"] == "webhook_sent" for e in events) == 2
+        body = b'{"case_id":"c","visit_id":"v","event":"visit.decided","outcome":"release"}'
+        assert verify_payload("s", body, sign_payload("s", body)) and not verify_payload("s", body, "sha256=0")
+        bad = client.post("/internal/lender-system/webhook", content=body, headers={"X-Nirmaan-Signature": "x"})
+        assert bad.status_code == 401
