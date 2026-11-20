@@ -1,4 +1,4 @@
-"""Read only tools for Nirmaan Copilot.
+"""Read only tools for Ask Gemini, the lender's portfolio assistant.
 
 Every tool is bound to one lender, so the model can only ever see that lender's own loans. Gemini calls them
 through automatic function calling, and it reads the docstrings and type hints to choose a tool, so keep them precise.
@@ -101,7 +101,7 @@ def build_tools(repo: Repo, lender_id: str, skill: LenderSkill) -> list:
 
 def copilot_system(lender_id: str) -> str:
     return (
-        "You are Nirmaan Copilot, an assistant for a home loan lender's credit and site engineering team. "
+        "You are Ask Gemini, the Nirmaan assistant for a home loan lender's credit and site engineering team. "
         f"You answer only about lender {lender_id}'s own construction loans, using the snapshot below and your tools. "
         "Never invent loans, numbers or borrowers. If the data does not answer the question, say so. "
         "Amounts are Indian rupees, write them like ₹12,00,000. Keep answers short: a sentence or two, "

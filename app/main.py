@@ -153,6 +153,29 @@ def _serialize_visit(visit: Visit, request: Request) -> dict[str, Any]:
     return d
 
 
+_REVIEWED_MSG = {
+    "release": {
+        "hi": "अच्छी ख़बर! हमारे इंजीनियर ने आपका वीडियो देखकर यह चरण पक्का कर दिया है। अगली किस्त जारी कर दी गई है। धन्यवाद।",
+        "bn": "সুখবর! আমাদের ইঞ্জিনিয়ার আপনার ভিডিও দেখে এই ধাপটি নিশ্চিত করেছেন। পরের কিস্তি ছাড়া হয়েছে। ধন্যবাদ।",
+        "en": "Good news! Our engineer has checked your video and confirmed this stage. Your next instalment has been released. Thank you.",
+    },
+    "hold": {
+        "hi": "हमारे इंजीनियर ने आपका वीडियो देख लिया है। आपका बैंक जल्द ही अगले कदम के बारे में आपसे बात करेगा। धन्यवाद।",
+        "bn": "আমাদের ইঞ্জিনিয়ার আপনার ভিডিও দেখেছেন। পরের ধাপ নিয়ে আপনার ব্যাঙ্ক শিগগিরই আপনার সঙ্গে কথা বলবে। ধন্যবাদ।",
+        "en": "Our engineer has looked at your video. Your lender will contact you soon about the next step. Thank you.",
+    },
+}
+
+
+def _borrower_message(visit: Any, lang: str) -> str | None:
+    """After an engineer review, the borrower sees the engineer's outcome instead of the earlier waiting note."""
+    review = getattr(visit, "review", None)
+    if review and review.outcome in _REVIEWED_MSG:
+        msgs = _REVIEWED_MSG[review.outcome]
+        return msgs.get(lang, msgs["hi"])
+    return visit.borrower_message
+
+
 def create_app(
     custom_settings: Settings | None = None,
     custom_ai: AI | None = None,
@@ -287,7 +310,7 @@ def create_app(
             "required_stage": visit.required_stage,
             "stage_name": stage_name,
             "ai": bool(settings.gemini_api_key and settings.gemini_api_key.strip()),
-            "borrower_message": visit.borrower_message,
+            "borrower_message": _borrower_message(visit, lang),
             "live_ws_origin": ws_origin,
         }
 
@@ -430,9 +453,10 @@ def create_app(
     async def capture_status(token: str, request: Request) -> dict[str, Any]:
         repo = _get_repo(request)
         visit = _resolve_visit(token, repo)
+        case = repo.get_case(visit.case_id)
         return {
             "status": visit.status,
-            "borrower_message": visit.borrower_message,
+            "borrower_message": _borrower_message(visit, (case.language if case else None) or "hi"),
             "outcome": effective_outcome(visit),
             "error": visit.error,
         }
@@ -695,9 +719,12 @@ def create_app(
         capture_url = result["capture_url"]
         borrower_first = (case.borrower_name or "").split()[0]
         stage_name = skill.label(vc.required_stage, case.language or "hi")
-        result["share_text"] = (
-            f"नमस्ते {borrower_first}! चरण {vc.required_stage} ({stage_name}) की जांच के लिए इस लिंक पर जाएं: {capture_url}"
-        )
+        share = {
+            "hi": f"नमस्ते {borrower_first}! चरण {vc.required_stage} ({stage_name}) की जांच के लिए इस लिंक पर जाएं: {capture_url}",
+            "bn": f"নমস্কার {borrower_first}! ধাপ {vc.required_stage} ({stage_name}) যাচাইয়ের জন্য এই লিংকে যান: {capture_url}",
+            "en": f"Hello {borrower_first}! Please open this link to show stage {vc.required_stage} ({stage_name}) of your house: {capture_url}",
+        }
+        result["share_text"] = share.get(case.language or "hi", share["hi"])
         return result
 
     @application.get("/api/visits/{visit_id}")
@@ -864,7 +891,7 @@ def create_app(
             answer, _usage = await request.app.state.ai.copilot(system, history, question, tools)
         except Exception as ex:
             logger.warning("Copilot failed: %s", ex)
-            raise HTTPException(502, "Copilot is busy right now. Try again in a minute.")
+            raise HTTPException(502, "Ask Gemini is busy right now. Try again in a minute.")
         return {"answer": answer or "I could not find that in your loan data."}
 
     @application.post("/api/visits/{visit_id}/report-link")

@@ -189,10 +189,6 @@ def part2(page: Page, h: Human) -> dict:
         h.move_to(page.locator(".evidence figure").nth(1), settle=(1.2, 1.6))
     h.move_to(page.locator(".checks").first, settle=(0.8, 1.2))
     h.scroll(360, pause=1.4)
-    video = page.locator("video.walk").first
-    if video.count():
-        h.click(video, after=4.0)
-        video.evaluate("v => v.pause()")
     h.scroll(380, pause=1.2)
     form = page.locator("form.review").first
     h.type(form.locator("[name=reviewer]"), "Er. Arindam Roy")
@@ -203,24 +199,30 @@ def part2(page: Page, h: Human) -> dict:
     else:
         h.click(anchor)
     h.click(form.get_by_role("button", name="Release"), after=2.4)
-    page.wait_for_selector("text=Reviewed by", timeout=30_000)
+    page.wait_for_selector("text=Reviewed by", timeout=120_000)
     page.mouse.wheel(0, -4000)
     time.sleep(1.8)
     h.move_to(page.locator(".card").nth(1), settle=(1.8, 2.2))
     h.scroll(700, pause=0.8)
-    ctx = page.context
-    with ctx.expect_page() as pop:
-        h.click(page.get_by_role("button", name="Audit report").first, after=0.3)
-    url = pop.value.url
-    pop.value.close()
-    page.goto(url)
+    btn = page.get_by_role("button", name="Audit report").first
+    h.move_to(btn, settle=(0.4, 0.6))
+    page.mouse.down()
+    time.sleep(0.08)
+    page.mouse.up()
+    vid = btn.get_attribute("data-report")
+    url = page.evaluate("""async ([v, k]) => (await (await fetch(`/api/visits/${v}/report-link`, {method: 'POST',
+        headers: {'X-Lender-Key': k}})).json()).url""", [vid, KEY])
+    time.sleep(0.6)
+    for p2 in page.context.pages[1:]:
+        p2.close()
+    page.goto(url if url.startswith("http") else BASE + url)
     time.sleep(2.2)
     h.scroll(560, pause=1.5)
     h.scroll(560, pause=1.5)
     page.go_back()
     page.wait_for_selector(".verdict", timeout=30_000)
     time.sleep(1.0)
-    h.click(page.locator("[data-nav=copilot]"), after=1.0)
+    h.click(page.locator("[data-nav=ask]"), after=1.0)
     h.type(page.locator("#q"), "Which visits still need an engineer?")
     h.click(page.get_by_role("button", name="Ask"), after=0.5)
     page.wait_for_function("document.querySelectorAll('#msgs > *').length >= 2 && "
@@ -228,6 +230,24 @@ def part2(page: Page, h: Human) -> dict:
     time.sleep(3.5)
     h.click(page.locator("[data-nav=analytics]"), after=3.0)
     h.click(page.locator("[data-nav=home]"), after=2.5)
+    return {}
+
+
+def part3(page: Page, h: Human) -> dict:
+    """Copilot and analytics only (used when part2's Copilot call is slow)."""
+    sign_in(page, h)
+    page.wait_for_selector("tr.link", timeout=60_000)
+    time.sleep(1.0)
+    h.click(page.locator("[data-nav=ask]"), after=1.0)
+    h.type(page.locator("#q"), "Which visits still need an engineer?")
+    h.click(page.get_by_role("button", name="Ask"), after=0.5)
+    page.wait_for_function("document.querySelectorAll('#msgs > *').length >= 2 && "
+                           "!document.querySelector('#msgs').innerText.includes('Thinking')", timeout=180_000)
+    h.wander()
+    time.sleep(4.0)
+    h.click(page.locator("[data-nav=analytics]"), after=3.0)
+    h.scroll(400, pause=2.0)
+    h.scroll(-400, pause=1.0)
     return {}
 
 
@@ -240,10 +260,16 @@ def main() -> None:
         ctx.add_init_script(CURSOR_JS)
         page = ctx.new_page()
         h = Human(page)
-        result = part1(page, h) if PART == "part1" else part2(page, h)
-        result["seconds"] = round(time.time() - t0, 1)
-        ctx.close()
-        browser.close()
+        result = {}
+        try:
+            result = {"part1": part1, "part2": part2, "part3": part3}[PART](page, h)
+        except Exception as ex:  # keep the footage recorded so far
+            result = {"error": repr(ex)[:300]}
+        finally:
+            result["video"] = str(page.video.path()) if page.video else ""
+            result["seconds"] = round(time.time() - t0, 1)
+            ctx.close()
+            browser.close()
     (OUT / "result.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
 

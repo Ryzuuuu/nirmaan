@@ -68,6 +68,8 @@ async def require_lender(
         settings = get_settings()
 
     lender_keys: dict[str, str] = getattr(settings, "lender_keys", {})
+    # Keys copied out of a PDF can carry typographic dashes or spaces. Treat them as the plain key.
+    api_key = api_key.strip().translate({c: "-" for c in (0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212)})
     lender_id = lender_keys.get(api_key)
     if not lender_id:
         raise HTTPException(

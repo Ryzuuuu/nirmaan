@@ -132,3 +132,14 @@ def test_decisions_stream_to_analytics_and_signed_webhook(tmp_path, monkeypatch)
         assert verify_payload("s", body, sign_payload("s", body)) and not verify_payload("s", body, "sha256=0")
         bad = client.post("/internal/lender-system/webhook", content=body, headers={"X-Nirmaan-Signature": "x"})
         assert bad.status_code == 401
+
+
+def test_borrower_sees_engineer_outcome_after_review():
+    from types import SimpleNamespace
+    from app.main import _borrower_message
+
+    waiting = SimpleNamespace(review=None, borrower_message="An engineer will check soon")
+    assert _borrower_message(waiting, "bn") == "An engineer will check soon"
+    released = SimpleNamespace(review=SimpleNamespace(outcome="release"), borrower_message="An engineer will check soon")
+    assert "কিস্তি" in _borrower_message(released, "bn")
+    assert "released" in _borrower_message(released, "en")

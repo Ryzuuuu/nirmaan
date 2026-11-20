@@ -48,7 +48,7 @@ function logout() {
 }
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  sessionStorage.setItem(KEY, $("#key").value.trim());
+  sessionStorage.setItem(KEY, $("#key").value.trim().replace(/[‐-—−]/g, "-").replace(/\s+/g, ""));
   try { await boot(); } catch (err) { $("#login-err").textContent = "That key did not work."; }
 });
 $("#logout").addEventListener("click", logout);
@@ -73,7 +73,7 @@ async function route() {
     else if (h.startsWith("/review")) await reviewView();
     else if (h.startsWith("/risk")) await riskView();
     else if (h.startsWith("/analytics")) await analyticsView();
-    else if (h.startsWith("/copilot")) await copilotView();
+    else if (h.startsWith("/ask") || h.startsWith("/copilot")) await askView();
     else await homeView();
   } catch (e) {
     if (e.message !== "Signed out") $("#view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`;
@@ -402,10 +402,10 @@ async function analyticsView() {
 // Small, safe markdown: escape first, then bold and line breaks. Model text never becomes raw HTML.
 const md = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/^\s*[-*] /gm, "• ").replace(/\n/g, "<br>");
 let chat = [];
-async function copilotView() {
+async function askView() {
   const ideas = ["Which loans should I worry about?", "What is waiting for an engineer?", "How much have we disbursed?", "Which loan has the highest risk?"];
   $("#view").innerHTML = `
-    <div class="head"><div><h1>Copilot</h1><p>Ask about your portfolio in plain language. Gemini answers only from your own loan data.</p></div></div>
+    <div class="head"><div><h1>Ask Gemini</h1><p>Ask about your portfolio in plain language. Gemini answers only from your own loan data, by calling tools on it.</p></div></div>
     <div class="card chat"><div class="msgs" id="msgs"></div>
       <div class="ideas">${ideas.map((q) => `<button class="chip grey idea">${esc(q)}</button>`).join("")}</div>
       <form id="ask" class="ask"><input type="text" id="q" placeholder="Ask anything about your loans" autocomplete="off"><button class="btn brick">Ask</button></form></div>`;
